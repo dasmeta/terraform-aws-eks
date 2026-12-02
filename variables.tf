@@ -1098,3 +1098,32 @@ variable "tags" {
   type        = any
   default     = {}
 }
+
+variable "metrics_server" {
+  type = object({
+    replicas              = optional(number) # Full replicas; omitted keeps the chart default.
+    resources             = optional(any)    # Per-replica Kubernetes resource requests and limits.
+    affinity              = optional(any)    # Kubernetes affinity, including host separation.
+    pod_disruption_budget = optional(any)    # Chart disruption-budget configuration.
+  })
+  default     = {}
+  nullable    = false
+  description = "Optional HA settings for the existing metrics-server release; omitted fields preserve defaults."
+}
+
+variable "kube_state_metrics" {
+  type = object({
+    replicas              = optional(number) # Full replicas; omitted keeps the chart default.
+    resources             = optional(any)    # Per-replica Kubernetes resource requests and limits.
+    affinity              = optional(any)    # Kubernetes affinity, including host separation.
+    pod_disruption_budget = optional(any)    # Chart disruption-budget configuration.
+  })
+  default     = {}
+  nullable    = false
+  description = "Optional HA settings for the existing kube-state-metrics release; omitted fields preserve defaults."
+
+  validation {
+    condition     = var.kube_state_metrics.replicas == null ? true : (var.kube_state_metrics.replicas >= 1 && floor(var.kube_state_metrics.replicas) == var.kube_state_metrics.replicas)
+    error_message = "replicas must be a positive whole number when provided."
+  }
+}
