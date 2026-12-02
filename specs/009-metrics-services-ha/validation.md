@@ -16,3 +16,5 @@ The child suite plans the real metrics-server Helm resource. Root tests plan the
 Run `terraform test -filter=tests/metrics_ha.tftest.hcl` and `terraform test -filter=tests/metrics_server_ha.tftest.hcl` after initialization with a mock-capable Terraform release. Native checks ran with Terraform 1.15.7. No apply, cloud write, module release, production failover, eviction or live scrape-count comparison was performed.
 
 Chart renders and mock tests do not establish end-to-end availability. Consumers must verify one logical dataset when using full exporter replicas, sufficient eligible hosts, per-replica sizing, PDB behavior and metrics API/consumer freshness before rollout. Released versions and a reviewed consumer plan are required for adoption.
+
+Supporting draft PR published as Adeline: https://github.com/dasmeta/terraform-aws-eks/pull/167 . No merge, tag or deployment was performed.
