@@ -771,6 +771,7 @@ module "metrics-server" {
 
   count = var.create ? 1 : 0
 
+  configs       = var.metrics_server
   name          = var.metrics_server_name != "" ? var.metrics_server_name : "${module.eks-cluster[0].cluster_name}-metrics-server"
   chart_version = var.metrics_server_chart_version
 
@@ -863,6 +864,8 @@ resource "helm_release" "kube-state-metrics" {
   version          = var.kube_state_metrics_chart_version
   create_namespace = false
   atomic           = true
+
+  values = length(local.kube_state_metrics_chart_overrides) == 0 ? [] : [jsonencode(local.kube_state_metrics_chart_overrides)]
 
   set_list {
     name = "metricAllowlist"
