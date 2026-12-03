@@ -33,7 +33,7 @@ module "adot" {
 ## Requirements
 
 | Name | Version |
-|------|---------|
+| ---- | ------- |
 | <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.0.0 |
 | <a name="requirement_aws"></a> [aws](#requirement\_aws) | >= 4.7.0 |
 | <a name="requirement_helm"></a> [helm](#requirement\_helm) | >= 2.0 |
@@ -43,11 +43,11 @@ module "adot" {
 ## Providers
 
 | Name | Version |
-|------|---------|
-| <a name="provider_aws"></a> [aws](#provider\_aws) | >= 4.7.0 |
-| <a name="provider_helm"></a> [helm](#provider\_helm) | >= 2.0 |
-| <a name="provider_kubectl"></a> [kubectl](#provider\_kubectl) | ~>1.14 |
-| <a name="provider_kubernetes"></a> [kubernetes](#provider\_kubernetes) | ~>2.23 |
+| ---- | ------- |
+| <a name="provider_aws"></a> [aws](#provider\_aws) | 6.74.0 |
+| <a name="provider_helm"></a> [helm](#provider\_helm) | 3.3.0 |
+| <a name="provider_kubectl"></a> [kubectl](#provider\_kubectl) | 1.19.0 |
+| <a name="provider_kubernetes"></a> [kubernetes](#provider\_kubernetes) | 2.38.0 |
 
 ## Modules
 
@@ -56,7 +56,7 @@ No modules.
 ## Resources
 
 | Name | Type |
-|------|------|
+| ---- | ---- |
 | [aws_eks_addon.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/eks_addon) | resource |
 | [aws_iam_policy.adot](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_policy) | resource |
 | [aws_iam_role.adot_collector](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role) | resource |
@@ -74,12 +74,12 @@ No modules.
 ## Inputs
 
 | Name | Description | Type | Default | Required |
-|------|-------------|------|---------|:--------:|
+| ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_adot_collector_policy_arns"></a> [adot\_collector\_policy\_arns](#input\_adot\_collector\_policy\_arns) | List of IAM policy ARNs to attach to the ADOT collector service account. | `list(string)` | `[]` | no |
-| <a name="input_adot_config"></a> [adot\_config](#input\_adot\_config) | accept\_namespace\_regex defines the list of namespaces from which metrics will be exported, and additional\_metrics defines additional metrics to export. | <pre>object({<br/>    accept_namespace_regex = optional(string, "(default|kube-system)")<br/>    additional_metrics     = optional(list(string), [])<br/>    log_group_name         = optional(string, "adot")<br/>    log_retention          = optional(number, 14)<br/>    helm_values            = optional(any, null)<br/>    logging_enable         = optional(bool, false)<br/>    memory_limiter = optional(object(<br/>      {<br/>        limit_mib      = optional(number, 1000)<br/>        check_interval = optional(string, "1s")<br/>      }<br/>      ), {<br/>      limit_mib      = 1000<br/>      check_interval = "1s"<br/>      }<br/>    )<br/>    resources = optional(object({<br/>      limit = object({<br/>        cpu    = optional(string, "200m")<br/>        memory = optional(string, "200Mi")<br/>      })<br/>      requests = object({<br/>        cpu    = optional(string, "200m")<br/>        memory = optional(string, "200Mi")<br/>      })<br/>      }), {<br/>      limit = {<br/>        cpu    = "200m"<br/>        memory = "200Mi"<br/>      }<br/>      requests = {<br/>        cpu    = "200m"<br/>        memory = "200Mi"<br/>    } })<br/>  })</pre> | <pre>{<br/>  "accept_namespace_regex": "(default|kube-system)",<br/>  "additional_metrics": [],<br/>  "helm_values": null,<br/>  "log_group_name": "adot",<br/>  "log_retention": 14,<br/>  "logging_enable": false,<br/>  "resources": {<br/>    "limit": {<br/>      "cpu": "200m",<br/>      "memory": "200Mi"<br/>    },<br/>    "requests": {<br/>      "cpu": "200m",<br/>      "memory": "200Mi"<br/>    }<br/>  }<br/>}</pre> | no |
+| <a name="input_adot_config"></a> [adot\_config](#input\_adot\_config) | accept\_namespace\_regex defines the list of namespaces from which metrics will be exported, and additional\_metrics defines additional metrics to export. | <pre>object({<br/>    accept_namespace_regex = optional(string, "(default|kube-system)") # Namespaces from which metrics are exported.<br/>    additional_metrics     = optional(list(string), [])                # Additional node-level metrics to export.<br/>    log_group_name         = optional(string, "adot")                  # CloudWatch log group for collector output.<br/>    log_retention          = optional(number, 14)                      # CloudWatch log retention in days.<br/>    helm_values            = optional(any, null)                       # Full custom collector values; priority is appended separately.<br/>    priority_class_name    = optional(string, null)                    # Existing PriorityClass for collector pods; null keeps the chart default.<br/>    logging_enable         = optional(bool, false)                     # Enable collector logging.<br/>    memory_limiter = optional(object(                                  # Collector memory limiter settings.<br/>      {<br/>        limit_mib      = optional(number, 1000) # Memory limiter maximum in MiB.<br/>        check_interval = optional(string, "1s") # Memory limiter sampling interval.<br/>      }<br/>      ), {<br/>      limit_mib      = 1000 # Memory limiter maximum in MiB.<br/>      check_interval = "1s" # Memory limiter sampling interval.<br/>      }<br/>    )<br/>    resources = optional(object({          # Collector resource requests and limits.<br/>      limit = object({                     # Collector container resource limits.<br/>        cpu    = optional(string, "200m")  # CPU allocation or scheduling request.<br/>        memory = optional(string, "200Mi") # Memory allocation or scheduling request.<br/>      })<br/>      requests = object({                  # Collector pod scheduling resource requests.<br/>        cpu    = optional(string, "200m")  # CPU allocation or scheduling request.<br/>        memory = optional(string, "200Mi") # Memory allocation or scheduling request.<br/>      })<br/>      }), {<br/>      limit = {          # Collector container resource limits.<br/>        cpu    = "200m"  # CPU allocation or scheduling request.<br/>        memory = "200Mi" # Memory allocation or scheduling request.<br/>      }<br/>      requests = {       # Collector pod scheduling resource requests.<br/>        cpu    = "200m"  # CPU allocation or scheduling request.<br/>        memory = "200Mi" # Memory allocation or scheduling request.<br/>    } })<br/>  })</pre> | <pre>{<br/>  "accept_namespace_regex": "(default|kube-system)",<br/>  "additional_metrics": [],<br/>  "helm_values": null,<br/>  "log_group_name": "adot",<br/>  "log_retention": 14,<br/>  "logging_enable": false,<br/>  "resources": {<br/>    "limit": {<br/>      "cpu": "200m",<br/>      "memory": "200Mi"<br/>    },<br/>    "requests": {<br/>      "cpu": "200m",<br/>      "memory": "200Mi"<br/>    }<br/>  }<br/>}</pre> | no |
 | <a name="input_adot_log_group_name"></a> [adot\_log\_group\_name](#input\_adot\_log\_group\_name) | ADOT log group name | `string` | `"adot_log_group_name"` | no |
 | <a name="input_adot_version"></a> [adot\_version](#input\_adot\_version) | The version of the AWS Distro for OpenTelemetry addon to use. If not passed it will get compatible version based on cluster\_version and most\_recent | `string` | `null` | no |
-| <a name="input_chart_version"></a> [chart\_version](#input\_chart\_version) | The app chart version | `string` | `"0.15.5"` | no |
+| <a name="input_chart_version"></a> [chart\_version](#input\_chart\_version) | The app chart version | `string` | `"0.15.6"` | no |
 | <a name="input_cluster_name"></a> [cluster\_name](#input\_cluster\_name) | K8s cluster name. | `string` | n/a | yes |
 | <a name="input_cluster_version"></a> [cluster\_version](#input\_cluster\_version) | Version of eks cluster | `string` | `"1.35"` | no |
 | <a name="input_create_namespace"></a> [create\_namespace](#input\_create\_namespace) | Create namespace if requested | `bool` | `false` | no |
@@ -94,3 +94,32 @@ No modules.
 
 No outputs.
 <!-- END OF PRE-COMMIT-TERRAFORM DOCS HOOK -->
+
+## Collector scheduling priority
+
+Set `adot_config.priority_class_name` to the name of an existing Kubernetes
+PriorityClass, such as `medium`. The default is `null`, preserving the current
+scheduling behavior. The priority override is appended as a separate Helm values
+document, preserving generated settings and full custom `helm_values`.
+
+```hcl
+adot_config = {
+  priority_class_name    = "medium"
+  accept_namespace_regex = "(apps)"
+}
+```
+
+This requires the collector chart 0.15.6 release. Publish that chart before
+releasing/adopting this module update. Higher priority can preempt lower-priority
+application pods; review capacity, replicas and disruption budgets before rollout.
+After rollout, verify every desired collector is Ready and observe the next node
+replacement. Roll back by removing the priority selection and restoring prior
+released pins; also check any workloads preempted during rollout.
+
+Local verification (mocked providers; no cloud credentials):
+
+```sh
+terraform -chdir=modules/adot init -backend=false
+terraform -chdir=modules/adot validate
+terraform -chdir=modules/adot test
+```
