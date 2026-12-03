@@ -27,6 +27,8 @@ module "basic" {
   }
 
   adot_config = {
+    # Use a PriorityClass that already exists; higher priority can preempt workloads.
+    priority_class_name    = "medium"
     accept_namespace_regex = "(default|runner|awattgarde|prefect-jobs)"
     log_group_name         = "/aws/containerinsights/prod/adot"
 

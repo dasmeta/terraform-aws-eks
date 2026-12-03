@@ -518,29 +518,30 @@ variable "nginx_ingress_controller_config" {
 variable "adot_config" {
   description = "accept_namespace_regex defines the list of namespaces from which metrics will be exported, and additional_metrics defines additional metrics to export."
   type = object({
-    accept_namespace_regex = optional(string, "(default|kube-system)")
-    additional_metrics     = optional(list(string), [])
-    log_group_name         = optional(string, "adot")
-    log_retention          = optional(number, 14)
-    helm_values            = optional(any, null)
-    logging_enable         = optional(bool, false)
-    resources = optional(object({
-      limit = object({
-        cpu    = optional(string, "200m")
-        memory = optional(string, "200Mi")
+    accept_namespace_regex = optional(string, "(default|kube-system)") # Namespaces from which metrics are exported.
+    additional_metrics     = optional(list(string), [])                # Additional node-level metrics to export.
+    log_group_name         = optional(string, "adot")                  # CloudWatch log group for collector output.
+    log_retention          = optional(number, 14)                      # CloudWatch log retention in days.
+    helm_values            = optional(any, null)                       # Full custom collector values; priority is appended separately.
+    priority_class_name    = optional(string, null)                    # Existing PriorityClass for collector pods; null keeps the chart default.
+    logging_enable         = optional(bool, false)                     # Enable collector logging.
+    resources = optional(object({                                      # Collector resource requests and limits.
+      limit = object({                                                 # Collector container resource limits.
+        cpu    = optional(string, "200m")                              # CPU allocation or scheduling request.
+        memory = optional(string, "200Mi")                             # Memory allocation or scheduling request.
       })
-      requests = object({
-        cpu    = optional(string, "200m")
-        memory = optional(string, "200Mi")
+      requests = object({                  # Collector pod scheduling resource requests.
+        cpu    = optional(string, "200m")  # CPU allocation or scheduling request.
+        memory = optional(string, "200Mi") # Memory allocation or scheduling request.
       })
       }), {
-      limit = {
-        cpu    = "200m"
-        memory = "200Mi"
+      limit = {          # Collector container resource limits.
+        cpu    = "200m"  # CPU allocation or scheduling request.
+        memory = "200Mi" # Memory allocation or scheduling request.
       }
-      requests = {
-        cpu    = "200m"
-        memory = "200Mi"
+      requests = {       # Collector pod scheduling resource requests.
+        cpu    = "200m"  # CPU allocation or scheduling request.
+        memory = "200Mi" # Memory allocation or scheduling request.
       }
     })
   })

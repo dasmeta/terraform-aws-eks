@@ -678,7 +678,7 @@ module "eks" {
 ## Requirements
 
 | Name | Version |
-|------|---------|
+| ---- | ------- |
 | <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.8 |
 | <a name="requirement_aws"></a> [aws](#requirement\_aws) | >= 3.31, < 6.0.0 |
 | <a name="requirement_deepmerge"></a> [deepmerge](#requirement\_deepmerge) | ~> 1.1 |
@@ -689,15 +689,15 @@ module "eks" {
 ## Providers
 
 | Name | Version |
-|------|---------|
-| <a name="provider_aws"></a> [aws](#provider\_aws) | 5.100.0 |
-| <a name="provider_helm"></a> [helm](#provider\_helm) | 2.17.0 |
-| <a name="provider_kubernetes"></a> [kubernetes](#provider\_kubernetes) | 2.38.0 |
+| ---- | ------- |
+| <a name="provider_aws"></a> [aws](#provider\_aws) | >= 3.31, < 6.0.0 |
+| <a name="provider_helm"></a> [helm](#provider\_helm) | ~> 2.0 |
+| <a name="provider_kubernetes"></a> [kubernetes](#provider\_kubernetes) | n/a |
 
 ## Modules
 
 | Name | Source | Version |
-|------|--------|---------|
+| ---- | ------ | ------- |
 | <a name="module_adot"></a> [adot](#module\_adot) | ./modules/adot | n/a |
 | <a name="module_alb-ingress-controller"></a> [alb-ingress-controller](#module\_alb-ingress-controller) | ./modules/aws-load-balancer-controller | n/a |
 | <a name="module_api-gw-controller"></a> [api-gw-controller](#module\_api-gw-controller) | ./modules/api-gw | n/a |
@@ -736,7 +736,7 @@ module "eks" {
 ## Resources
 
 | Name | Type |
-|------|------|
+| ---- | ---- |
 | [helm_release.kube-state-metrics](https://registry.terraform.io/providers/hashicorp/helm/latest/docs/resources/release) | resource |
 | [helm_release.nvidia_gpu_driver](https://registry.terraform.io/providers/hashicorp/helm/latest/docs/resources/release) | resource |
 | [kubernetes_namespace.meta-system](https://registry.terraform.io/providers/hashicorp/kubernetes/latest/docs/resources/namespace) | resource |
@@ -747,10 +747,10 @@ module "eks" {
 ## Inputs
 
 | Name | Description | Type | Default | Required |
-|------|-------------|------|---------|:--------:|
+| ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_account_id"></a> [account\_id](#input\_account\_id) | AWS Account Id to apply changes into | `string` | `null` | no |
 | <a name="input_additional_priority_classes"></a> [additional\_priority\_classes](#input\_additional\_priority\_classes) | Defines Priority Classes in Kubernetes, used to assign different levels of priority to pods. By default, this module creates three Priority Classes: 'high'(1000000), 'medium'(500000) and 'low'(250000) . You can also provide a custom list of Priority Classes if needed. | <pre>list(object({<br/>    name  = string<br/>    value = string # number in string form<br/>  }))</pre> | `[]` | no |
-| <a name="input_adot_config"></a> [adot\_config](#input\_adot\_config) | accept\_namespace\_regex defines the list of namespaces from which metrics will be exported, and additional\_metrics defines additional metrics to export. | <pre>object({<br/>    accept_namespace_regex = optional(string, "(default|kube-system)")<br/>    additional_metrics     = optional(list(string), [])<br/>    log_group_name         = optional(string, "adot")<br/>    log_retention          = optional(number, 14)<br/>    helm_values            = optional(any, null)<br/>    logging_enable         = optional(bool, false)<br/>    resources = optional(object({<br/>      limit = object({<br/>        cpu    = optional(string, "200m")<br/>        memory = optional(string, "200Mi")<br/>      })<br/>      requests = object({<br/>        cpu    = optional(string, "200m")<br/>        memory = optional(string, "200Mi")<br/>      })<br/>      }), {<br/>      limit = {<br/>        cpu    = "200m"<br/>        memory = "200Mi"<br/>      }<br/>      requests = {<br/>        cpu    = "200m"<br/>        memory = "200Mi"<br/>      }<br/>    })<br/>  })</pre> | <pre>{<br/>  "accept_namespace_regex": "(default|kube-system)",<br/>  "additional_metrics": [],<br/>  "helm_values": null,<br/>  "log_group_name": "adot",<br/>  "log_retention": 14,<br/>  "logging_enable": false,<br/>  "resources": {<br/>    "limit": {<br/>      "cpu": "200m",<br/>      "memory": "200Mi"<br/>    },<br/>    "requests": {<br/>      "cpu": "200m",<br/>      "memory": "200Mi"<br/>    }<br/>  }<br/>}</pre> | no |
+| <a name="input_adot_config"></a> [adot\_config](#input\_adot\_config) | accept\_namespace\_regex defines the list of namespaces from which metrics will be exported, and additional\_metrics defines additional metrics to export. | <pre>object({<br/>    accept_namespace_regex = optional(string, "(default|kube-system)") # Namespaces from which metrics are exported.<br/>    additional_metrics     = optional(list(string), [])                # Additional node-level metrics to export.<br/>    log_group_name         = optional(string, "adot")                  # CloudWatch log group for collector output.<br/>    log_retention          = optional(number, 14)                      # CloudWatch log retention in days.<br/>    helm_values            = optional(any, null)                       # Full custom collector values; priority is appended separately.<br/>    priority_class_name    = optional(string, null)                    # Existing PriorityClass for collector pods; null keeps the chart default.<br/>    logging_enable         = optional(bool, false)                     # Enable collector logging.<br/>    resources = optional(object({                                      # Collector resource requests and limits.<br/>      limit = object({                                                 # Collector container resource limits.<br/>        cpu    = optional(string, "200m")                              # CPU allocation or scheduling request.<br/>        memory = optional(string, "200Mi")                             # Memory allocation or scheduling request.<br/>      })<br/>      requests = object({                  # Collector pod scheduling resource requests.<br/>        cpu    = optional(string, "200m")  # CPU allocation or scheduling request.<br/>        memory = optional(string, "200Mi") # Memory allocation or scheduling request.<br/>      })<br/>      }), {<br/>      limit = {          # Collector container resource limits.<br/>        cpu    = "200m"  # CPU allocation or scheduling request.<br/>        memory = "200Mi" # Memory allocation or scheduling request.<br/>      }<br/>      requests = {       # Collector pod scheduling resource requests.<br/>        cpu    = "200m"  # CPU allocation or scheduling request.<br/>        memory = "200Mi" # Memory allocation or scheduling request.<br/>      }<br/>    })<br/>  })</pre> | <pre>{<br/>  "accept_namespace_regex": "(default|kube-system)",<br/>  "additional_metrics": [],<br/>  "helm_values": null,<br/>  "log_group_name": "adot",<br/>  "log_retention": 14,<br/>  "logging_enable": false,<br/>  "resources": {<br/>    "limit": {<br/>      "cpu": "200m",<br/>      "memory": "200Mi"<br/>    },<br/>    "requests": {<br/>      "cpu": "200m",<br/>      "memory": "200Mi"<br/>    }<br/>  }<br/>}</pre> | no |
 | <a name="input_adot_version"></a> [adot\_version](#input\_adot\_version) | The version of the AWS Distro for OpenTelemetry addon to use. If not passed it will get compatible version based on cluster\_version | `string` | `null` | no |
 | <a name="input_alarms"></a> [alarms](#input\_alarms) | Creates cloudwatch alarms  on ContainerInsights `cluster_failed_node_count` metric. If one of adot/cloudwatch metrics\_exporters is not enabled then we have to disable alarms as specified metric do not exist and creation may fail. You need set sns topic name if you enable alarms. For customize alarms threshold use custom\_values | <pre>object({<br/>    enabled       = optional(bool, false) # we need to have cloudwatch metrics based alarms disabled by default, as we disabled adot/cloudwatch metric exporters by default.<br/>    sns_topic     = optional(string, "")<br/>    custom_values = optional(any, {})<br/>  })</pre> | `{}` | no |
 | <a name="input_alb_load_balancer_controller"></a> [alb\_load\_balancer\_controller](#input\_alb\_load\_balancer\_controller) | Aws alb ingress/load-balancer controller configs. | <pre>object({<br/>    enabled            = optional(bool, true)  # Whether alb ingress/load-balancer controller enabled, note that alb load balancer will be created also when nginx_ingress_controller_config.enabled=true as nginx loadbalancer service needs it<br/>    enable_waf_for_alb = optional(bool, false) # Enables WAF and WAF V2 addons for ALB<br/>    chart = optional(object({<br/>      version    = optional(string, "3.3.0")                            # Chart version to install<br/>      repository = optional(string, "https://aws.github.io/eks-charts") # Chart repository URL, ignored when name is a direct packaged-chart URL<br/>      name       = optional(string, "aws-load-balancer-controller")     # Chart name or a direct packaged-chart URL ending with .tgz<br/>    }), {})<br/>    image = optional(object({<br/>      repository = optional(string, null) # Optional controller image repository override; when null, the chart default image is used<br/>      tag        = optional(string, null) # Optional controller image tag override; when null, the chart default tag is used<br/>    }), {})<br/>    iam = optional(object({<br/>      policy_name           = optional(string, null)                              # Optional IAM policy name override<br/>      policy_description    = optional(string, null)                              # Optional IAM policy description override<br/>      role_name             = optional(string, null)                              # Optional IAM role name override<br/>      attachment_method     = optional(string, "service_account_role_annotation") # IAM role attachment mode: service_account_role_annotation or pod_identity_association; set null to manage the association externally<br/>      use_descriptive_names = optional(bool, false)                               # When true, generate descriptive names instead of legacy cluster-based defaults<br/>      propagation_delay     = optional(string, "15s")                             # How long to wait after the role/policy/association are created before installing the chart, so the first controller pod does not start against not-yet-effective IAM. Set "0s" to skip.<br/>    }), {})<br/>    configs = optional(any, {}) # Allows to pass additional helm chart configs<br/>  })</pre> | `{}` | no |
@@ -829,7 +829,7 @@ module "eks" {
 ## Outputs
 
 | Name | Description |
-|------|-------------|
+| ---- | ----------- |
 | <a name="output_account_id"></a> [account\_id](#output\_account\_id) | n/a |
 | <a name="output_alb_load_balancer_controller"></a> [alb\_load\_balancer\_controller](#output\_alb\_load\_balancer\_controller) | Combined AWS load balancer controller module output object. |
 | <a name="output_cert_manager_certificate_names"></a> [cert\_manager\_certificate\_names](#output\_cert\_manager\_certificate\_names) | Map of created cert-manager Certificate resource names by namespace/name |
@@ -859,3 +859,32 @@ module "eks" {
 | <a name="output_vpc_private_subnets"></a> [vpc\_private\_subnets](#output\_vpc\_private\_subnets) | The newly created vpc private subnets IDs list |
 | <a name="output_vpc_public_subnets"></a> [vpc\_public\_subnets](#output\_vpc\_public\_subnets) | The newly created vpc public subnets IDs list |
 <!-- END OF PRE-COMMIT-TERRAFORM DOCS HOOK -->
+
+## Collector scheduling priority
+
+Set `adot_config.priority_class_name` to the name of an existing Kubernetes
+PriorityClass, such as `medium`. The default is `null`, preserving the current
+scheduling behavior. The priority override is appended as a separate Helm values
+document, preserving generated settings and full custom `helm_values`.
+
+```hcl
+adot_config = {
+  priority_class_name    = "medium"
+  accept_namespace_regex = "(apps)"
+}
+```
+
+This requires the collector chart 0.15.6 release. Publish that chart before
+releasing/adopting this module update. Higher priority can preempt lower-priority
+application pods; review capacity, replicas and disruption budgets before rollout.
+After rollout, verify every desired collector is Ready and observe the next node
+replacement. Roll back by removing the priority selection and restoring prior
+released pins; also check any workloads preempted during rollout.
+
+Local verification (mocked providers; no cloud credentials):
+
+```sh
+terraform -chdir=modules/adot init -backend=false
+terraform -chdir=modules/adot validate
+terraform -chdir=modules/adot test
+```

@@ -9,7 +9,7 @@ resource "helm_release" "adot-collector" {
   atomic           = true
   wait             = false
 
-  values = [
+  values = concat([
     contains(keys(var.adot_config), "helm_values")
     && try(var.adot_config.helm_values, "") != null ?
     var.adot_config.helm_values :
@@ -29,7 +29,13 @@ resource "helm_release" "adot-collector" {
       limit_mib                  = var.adot_config.memory_limiter.limit_mib
       check_interval             = var.adot_config.memory_limiter.check_interval
     })
-  ]
+    ], var.adot_config.priority_class_name == null ? [] : [yamlencode({
+      adotCollector = {
+        daemonSet = {
+          priorityClassName = var.adot_config.priority_class_name
+        }
+      }
+  })])
 
   depends_on = [
     aws_eks_addon.this,
