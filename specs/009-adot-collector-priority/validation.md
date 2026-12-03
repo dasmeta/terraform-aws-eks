@@ -13,3 +13,8 @@ Other resource-requesting node DaemonSets must have an appropriate priority too;
 
 ## Existing repository-wide documentation drift
 The all-files commit hook regenerates unrelated legacy README files with the installed terraform-docs version. Those unrelated edits were restored. The same terraform_docs hook was run successfully for all changed Terraform directories; the all-files docs invocation is skipped for this commit while all other configured commit hooks still run. No secret, formatting, YAML or source checks are skipped.
+
+## Review branches
+- Supporting chart: https://github.com/dasmeta/aws-otel-helm-charts/pull/8 (render CI passed).
+- EKS integration: https://github.com/dasmeta/terraform-aws-eks/pull/168 (draft pending chart publication; remote CI status is separate from local verification).
+- Private operational handoff and exact rollout approval request recorded separately. No production changes performed.
