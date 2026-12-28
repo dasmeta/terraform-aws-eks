@@ -66,7 +66,6 @@ variable "node_groups_default" {
   description = "Map of EKS managed node group default configurations"
   type        = any
   default = {
-    disk_size      = 50
     instance_types = ["t3.medium"]
     ami_type       = "AL2023_x86_64_STANDARD"
   }
@@ -121,4 +120,26 @@ variable "tags" {
   description = "Tags to attach to eks cluster."
   type        = any
   default     = {}
+}
+
+variable "node_groups_root_volume" {
+  type = object({
+    enabled     = optional(bool, true)          # merge the root volume mapping into every managed node group; false keeps the AMI default volume
+    device_name = optional(string, "/dev/xvda") # root device of the AMI; /dev/xvda for Amazon Linux 2023
+    volume_size = optional(number, 50)          # GiB
+    volume_type = optional(string, "gp3")
+    encrypted   = optional(bool, true)
+    kms_key = optional(object({
+      arn                     = optional(string)     # existing customer managed key to use; null creates one in this module
+      deletion_window_in_days = optional(number, 30) # for the key this module creates
+    }), {})
+  })
+  default     = {}
+  description = <<-EOT
+    Root volume of EKS managed node group nodes. By default every node group gets an encrypted 50 GiB gp3
+    root volume, encrypted with a customer managed KMS key that this module creates (with rotation enabled
+    and a key policy for the EC2 Auto Scaling service-linked role). Pass kms_key.arn to use an existing key;
+    its policy must allow AWSServiceRoleForAutoScaling the same way. A block_device_mappings value set in
+    node_groups_default or on a node group takes precedence.
+  EOT
 }

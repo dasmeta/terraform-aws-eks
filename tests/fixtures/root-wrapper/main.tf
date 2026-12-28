@@ -26,6 +26,21 @@ variable "karpenter" {
   type = any
 }
 
+variable "node_groups_default" {
+  type = any
+  # Mirrors the root module default; passing null would replace it, since the variable is nullable.
+  default = {
+    instance_types = ["t3.medium", "t3a.medium"]
+    capacity_type  = "ON_DEMAND"
+    ami_type       = "AL2023_x86_64_STANDARD"
+  }
+}
+
+variable "node_groups_root_volume" {
+  type    = any
+  default = {}
+}
+
 module "this" {
   source = "../../.."
 
@@ -34,4 +49,11 @@ module "this" {
   vpc             = var.vpc
   node_groups     = var.node_groups
   karpenter       = var.karpenter
+
+  node_groups_default     = var.node_groups_default
+  node_groups_root_volume = var.node_groups_root_volume
+}
+
+output "node_root_volume_kms_key_arn" {
+  value = module.this.node_root_volume_kms_key_arn
 }
