@@ -261,21 +261,22 @@ variable "fluent_bit_configs" {
   description = "Fluent Bit configs"
 }
 
-# METRICS-SERVER
 variable "enable_metrics_server" {
-  type    = bool
-  default = false
+  type        = bool
+  default     = null
+  description = "Deprecated: use metrics_server.enabled. This legacy flag has no effect."
 }
 
 variable "metrics_server_name" {
-  type    = string
-  default = "metrics-server"
+  type        = string
+  default     = null
+  description = "Deprecated: use metrics_server.name. Takes precedence when set."
 }
 
 variable "metrics_server_chart_version" {
   type        = string
-  default     = "7.4.12"
-  description = "Metrics Server Helm chart version"
+  default     = null
+  description = "Deprecated: use metrics_server.chart_version. Takes precedence when set."
 }
 
 variable "cluster_endpoint_public_access" {
@@ -572,14 +573,14 @@ variable "adot_version" {
 
 variable "enable_kube_state_metrics" {
   type        = bool
-  default     = false
-  description = "Enable kube-state-metrics"
+  default     = null
+  description = "Deprecated: use kube_state_metrics.enabled. Takes precedence when set."
 }
 
 variable "kube_state_metrics_chart_version" {
   type        = string
-  default     = "7.8.1"
-  description = "The kube-state-metrics chart version"
+  default     = null
+  description = "Deprecated: use kube_state_metrics.chart_version. Takes precedence when set."
 }
 
 // Cert manager: use cert_manager.resources, cert_manager.configs, cert_manager.namespace, cert_manager.atomic.
@@ -1097,4 +1098,50 @@ variable "tags" {
   description = "Extra tags to attach to eks cluster."
   type        = any
   default     = {}
+}
+
+variable "metrics_server" {
+  type = object({
+    enabled       = optional(bool, true)               # Install metrics-server when the cluster is created.
+    name          = optional(string, "metrics-server") # Helm release name; an empty string uses the cluster name as a prefix.
+    chart_version = optional(string, "7.4.12")         # Helm chart version.
+    configs = optional(object({                        # Common chart settings; omitted fields use the pinned chart defaults.
+      replicas              = optional(number)         # Full replicas; the chart defaults to one.
+      resources             = optional(any)            # Per-replica Kubernetes resource requests and limits.
+      affinity              = optional(any)            # Kubernetes affinity rules.
+      pod_disruption_budget = optional(any)            # Chart disruption-budget configuration.
+    }), {})
+    extra_configs = optional(any, {}) # Additional chart values, deep-merged after configs.
+  })
+  default     = {}
+  nullable    = false
+  description = "Settings for the metrics-server release installed with the EKS cluster."
+
+  validation {
+    condition     = var.metrics_server.configs.replicas == null ? true : (var.metrics_server.configs.replicas >= 1 && floor(var.metrics_server.configs.replicas) == var.metrics_server.configs.replicas)
+    error_message = "configs.replicas must be a positive whole number when provided."
+  }
+}
+
+variable "kube_state_metrics" {
+  type = object({
+    enabled       = optional(bool, false)                  # Install kube-state-metrics.
+    name          = optional(string, "kube-state-metrics") # Helm release name.
+    chart_version = optional(string, "7.8.1")              # Helm chart version.
+    configs = optional(object({                            # Common chart settings; omitted fields use the pinned chart defaults.
+      replicas              = optional(number)             # Full replicas; the chart defaults to one.
+      resources             = optional(any)                # Per-replica Kubernetes resource requests and limits.
+      affinity              = optional(any)                # Kubernetes affinity rules.
+      pod_disruption_budget = optional(any)                # Chart disruption-budget configuration.
+    }), {})
+    extra_configs = optional(any, {}) # Additional chart values, deep-merged after configs.
+  })
+  default     = {}
+  nullable    = false
+  description = "Settings for the optional kube-state-metrics release."
+
+  validation {
+    condition     = var.kube_state_metrics.configs.replicas == null ? true : (var.kube_state_metrics.configs.replicas >= 1 && floor(var.kube_state_metrics.configs.replicas) == var.kube_state_metrics.configs.replicas)
+    error_message = "configs.replicas must be a positive whole number when provided."
+  }
 }

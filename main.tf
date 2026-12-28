@@ -633,8 +633,7 @@
  *
  *  # Should be refactored to install from cluster: for prod it has done from metrics-server.tf
  *  ### METRICS-SERVER
- *  # enable_metrics_server = false
- *  metrics_server_name     = "metrics-server"
+ *  metrics_server = { name = "metrics-server" }
  * }
  * ```
  *
@@ -769,10 +768,12 @@ module "cloudwatch-metrics" {
 module "metrics-server" {
   source = "./modules/metrics-server"
 
-  count = var.create ? 1 : 0
+  count = var.create && var.metrics_server.enabled ? 1 : 0
 
-  name          = var.metrics_server_name != "" ? var.metrics_server_name : "${module.eks-cluster[0].cluster_name}-metrics-server"
-  chart_version = var.metrics_server_chart_version
+  configs       = var.metrics_server.configs
+  extra_configs = var.metrics_server.extra_configs
+  name          = local.metrics_server_name != "" ? local.metrics_server_name : "${module.eks-cluster[0].cluster_name}-metrics-server"
+  chart_version = local.metrics_server_chart_version
 
   depends_on = [module.eks-core-components-and-alb]
 }
@@ -854,22 +855,28 @@ module "cert-manager" {
 }
 
 resource "helm_release" "kube-state-metrics" {
-  count = var.enable_kube_state_metrics ? 1 : 0
+  count = local.kube_state_metrics_enabled ? 1 : 0
 
-  name             = "kube-state-metrics"
+  name             = var.kube_state_metrics.name
   repository       = "https://prometheus-community.github.io/helm-charts"
   chart            = "kube-state-metrics"
   namespace        = "kube-system"
-  version          = var.kube_state_metrics_chart_version
+  version          = local.kube_state_metrics_chart_version
   create_namespace = false
   atomic           = true
 
-  set_list {
-    name = "metricAllowlist"
-    value = concat(var.prometheus_metrics, [
-      "kube_deployment_spec_replicas",
-      "kube_deployment_status_replicas_available"
-    ])
+  values = length(local.kube_state_metrics_chart_overrides) == 0 ? [] : [jsonencode(local.kube_state_metrics_chart_overrides)]
+
+  dynamic "set_list" {
+    # Keep the existing allowlist unless the caller supplies its own chart value.
+    for_each = contains(keys(var.kube_state_metrics.extra_configs), "metricAllowlist") ? [] : [1]
+    content {
+      name = "metricAllowlist"
+      value = concat(var.prometheus_metrics, [
+        "kube_deployment_spec_replicas",
+        "kube_deployment_status_replicas_available"
+      ])
+    }
   }
 
   depends_on = [module.eks-core-components]
