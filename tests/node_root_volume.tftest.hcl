@@ -299,6 +299,26 @@ run "only_overridden_groups_create_no_key" {
   }
 }
 
+# node_groups_default is nullable: an explicit null must still plan with the feature on, and the group
+# (no mapping of its own) uses the module key.
+run "null_node_groups_default_still_plans" {
+  command = plan
+
+  module {
+    source = "./tests/fixtures/root-wrapper"
+  }
+
+  variables {
+    node_groups_root_volume = { enabled = true, kms_key = { create = false, arn = "arn:aws:kms:eu-central-1:111111111111:key/11111111-2222-3333-4444-555555555555" } }
+    node_groups_default     = null
+  }
+
+  assert {
+    condition     = output.node_root_volume_kms_key_arn == "arn:aws:kms:eu-central-1:111111111111:key/11111111-2222-3333-4444-555555555555"
+    error_message = "With node_groups_default = null the group still uses the configured key."
+  }
+}
+
 # Groups that let EKS build the launch template keep disk_size = 50, with or without the feature.
 run "eks_launch_template_keeps_disk_size_when_off" {
   command = plan

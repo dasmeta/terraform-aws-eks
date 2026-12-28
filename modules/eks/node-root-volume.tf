@@ -29,7 +29,7 @@ locals {
     # Test for the attribute name, not its value: a mapping may carry a KMS ARN known only at apply, and
     # can() on an unknown value is itself unknown, which would make the key's count unknown.
     !contains(keys(group), "block_device_mappings") &&
-    !contains(keys(var.node_groups_default), "block_device_mappings")
+    !contains(try(keys(var.node_groups_default), []), "block_device_mappings") # node_groups_default may be null
   ] : []
 
   node_root_volume_in_use    = length(local.node_root_volume_groups) > 0

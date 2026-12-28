@@ -1,7 +1,7 @@
 # Encrypting EKS managed node group root volumes
 
 For the delivery team, enabling `node_groups_root_volume` on clusters built on `dasmeta/eks/aws`.
-Ticket: RDGA-8621. Module release: **3.3.0** (opt-in; adopting the version changes nothing).
+Ticket: RDGA-8621. Module release: **3.4.0** (opt-in; adopting the version changes nothing).
 
 ## Why
 
@@ -80,6 +80,14 @@ and no volume can be created from its snapshots. With the module key, setting `e
 to another key) would schedule that deletion **in the same apply** that starts rolling the nodes. So take the
 key out of Terraform's hands first, roll back, and delete it only when nothing depends on it:
 
+> **Existing keys are out of scope.** Steps 1, 3 and 4 apply only to the key **this module created**
+> (`kms_key.create = true`, alias `alias/eks/<cluster>/node-root-volume`). A key passed with
+> `kms_key = { create = false, arn = ... }` is not managed by this module and is never destroyed by it, and it
+> may encrypt other volumes, snapshots or services. Do not remove it from state, delete its alias or schedule
+> its deletion as part of this rollback. Only step 2 applies, and the key stays as it is. Before running
+> step 4, confirm the key is the module's own: `aws kms list-aliases --key-id <key-arn>` must show
+> `alias/eks/<cluster>/node-root-volume`, and its description must name this cluster.
+
 1. Keep the key: remove it and its alias from state, so the next apply does not destroy them (the key stays
    enabled in AWS):
    ```bash
@@ -103,8 +111,9 @@ key out of Terraform's hands first, roll back, and delete it only when nothing d
    If something turns out to depend on it, `aws kms cancel-key-deletion --key-id <key-arn>` followed by
    `aws kms enable-key --key-id <key-arn>` restores it within the window.
 
-To roll back while nodes fail to join (usually a key policy problem with an existing key), the same steps
-apply. With the module key, step 1 is still needed: any nodes that did launch are using it.
+To roll back while nodes fail to join: with an existing key (usually a key policy problem), only step 2
+applies. With the module key, follow all steps; step 1 is still needed, because any nodes that did launch
+are using it.
 
 ## Changing the key later
 

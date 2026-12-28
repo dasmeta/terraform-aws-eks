@@ -40,6 +40,7 @@ EXPECT = {
     'apply_time_key_arn_still_plans': ({'default': 'unknown'}, False),
     'apply_time_arn_in_group_mapping_still_plans': ({'default': module_mapping(GIVEN_KEY), 'custom': 'unknown'}, False),
     'apply_time_arn_in_default_mapping_still_plans': ({'default': 'unknown'}, False),
+    'null_node_groups_default_still_plans': ({'default': module_mapping(GIVEN_KEY)}, False),
     'unencrypted_uses_no_key': ({'default': module_mapping(None, encrypted='false')}, False),
     'no_managed_groups_creates_no_key': ({}, False),
     'default_mapping_override_wins': ({'default': consumer_mapping(30)}, False),

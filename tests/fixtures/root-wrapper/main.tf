@@ -70,7 +70,7 @@ locals {
     for name, group in { custom = { min_size = 1, max_size = 1, desired_size = 1, block_device_mappings = local.apply_time_mapping } } :
     name => group if var.apply_time_kms_key_arn_in == "group_mapping"
   })
-  node_groups_default = merge(var.node_groups_default, {
+  node_groups_default = var.node_groups_default == null ? null : merge(var.node_groups_default, {
     for key, value in { block_device_mappings = local.apply_time_mapping } :
     key => value if var.apply_time_kms_key_arn_in == "default_mapping"
   })

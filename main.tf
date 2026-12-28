@@ -473,7 +473,7 @@
  *    - Fixed: on earlier versions, any `cluster_version` bump with karpenter enabled replaced the karpenter node role's policy attachments (AmazonEKSWorkerNodePolicy, AmazonEKS_CNI_Policy, AmazonEC2ContainerRegistryReadOnly). Terraform detached them at the start of the apply and re-attached them only after the managed node groups had rolled, so every karpenter node launched in between could not pull images and stayed NotReady. The karpenter submodule is no longer called with a module-level `depends_on`; its ordering comes from a `wait_for` input instead. **Adopt 3.2.0 before bumping `cluster_version`, not in the same apply.**
  *    - Existing clusters: two applies. First adopt `>= 3.2.0` with `cluster_version = "1.34"` set explicitly. With karpenter enabled the plan shows one `terraform_data.wait_for` to create (state only) and `helm_release.karpenter_nodes` updating with values known after apply; nothing else may change. Then set `cluster_version = "1.35"`. The full procedure, expected plans, pre-checks (`./scripts/eks-assess.sh` section U1), known issues and the rollback path are in `docs/eks-upgrade-1.34-to-1.35.md`. New clusters need no staging.
  *
- *  - from version >= 3.3.0, EKS managed node group root volumes can be encrypted with a customer managed KMS key through `node_groups_root_volume`. **It is opt-in: adopting 3.3.0 changes no infrastructure. Enabling it rolls the affected managed node groups once.**
+ *  - from version >= 3.4.0, EKS managed node group root volumes can be encrypted with a customer managed KMS key through `node_groups_root_volume`. **It is opt-in: adopting 3.4.0 changes no infrastructure. Enabling it rolls the affected managed node groups once.**
  *    - Why: the upstream node group module ignores `disk_size` when it builds its own launch template (`use_custom_launch_template = true`, the default), so those nodes run on the AMI default root volume: 20 GiB, unencrypted. `disk_size` (default 50) still applies to groups with `use_custom_launch_template = false`.
  *    - Enable: `node_groups_root_volume = { enabled = true }`. Every managed node group that builds its own launch template and sets no `block_device_mappings` (nor does `node_groups_default`) gets an encrypted 50 GiB gp3 `/dev/xvda` root volume, using a KMS key this module creates (`alias/eks/<cluster>/node-root-volume`, rotation on, usable only by the EC2 Auto Scaling service-linked role through EC2). Use an existing key with `kms_key = { create = false, arn = "..." }`. No key is created when no group uses the mapping. Karpenter nodes are unchanged; they are already encrypted.
  *    - Plan for: one new launch template version per affected group and a rolling replacement of its nodes, which usually run karpenter and other critical add-ons. Migration, expected plan and rollback: `docs/node-root-volume-encryption.md`.
@@ -645,8 +645,7 @@
  *
  *  # Should be refactored to install from cluster: for prod it has done from metrics-server.tf
  *  ### METRICS-SERVER
- *  # enable_metrics_server = false
- *  metrics_server_name     = "metrics-server"
+ *  metrics_server = { name = "metrics-server" }
  * }
  * ```
  *
@@ -782,10 +781,12 @@ module "cloudwatch-metrics" {
 module "metrics-server" {
   source = "./modules/metrics-server"
 
-  count = var.create ? 1 : 0
+  count = var.create && var.metrics_server.enabled ? 1 : 0
 
-  name          = var.metrics_server_name != "" ? var.metrics_server_name : "${module.eks-cluster[0].cluster_name}-metrics-server"
-  chart_version = var.metrics_server_chart_version
+  configs       = var.metrics_server.configs
+  extra_configs = var.metrics_server.extra_configs
+  name          = local.metrics_server_name != "" ? local.metrics_server_name : "${module.eks-cluster[0].cluster_name}-metrics-server"
+  chart_version = local.metrics_server_chart_version
 
   depends_on = [module.eks-core-components-and-alb]
 }
@@ -867,22 +868,28 @@ module "cert-manager" {
 }
 
 resource "helm_release" "kube-state-metrics" {
-  count = var.enable_kube_state_metrics ? 1 : 0
+  count = local.kube_state_metrics_enabled ? 1 : 0
 
-  name             = "kube-state-metrics"
+  name             = var.kube_state_metrics.name
   repository       = "https://prometheus-community.github.io/helm-charts"
   chart            = "kube-state-metrics"
   namespace        = "kube-system"
-  version          = var.kube_state_metrics_chart_version
+  version          = local.kube_state_metrics_chart_version
   create_namespace = false
   atomic           = true
 
-  set_list {
-    name = "metricAllowlist"
-    value = concat(var.prometheus_metrics, [
-      "kube_deployment_spec_replicas",
-      "kube_deployment_status_replicas_available"
-    ])
+  values = length(local.kube_state_metrics_chart_overrides) == 0 ? [] : [jsonencode(local.kube_state_metrics_chart_overrides)]
+
+  dynamic "set_list" {
+    # Keep the existing allowlist unless the caller supplies its own chart value.
+    for_each = contains(keys(var.kube_state_metrics.extra_configs), "metricAllowlist") ? [] : [1]
+    content {
+      name = "metricAllowlist"
+      value = concat(var.prometheus_metrics, [
+        "kube_deployment_spec_replicas",
+        "kube_deployment_status_replicas_available"
+      ])
+    }
   }
 
   depends_on = [module.eks-core-components]
