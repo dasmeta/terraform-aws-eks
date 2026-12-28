@@ -27,14 +27,16 @@ node_groups_root_volume = {
   `ebs_encryption_by_default`).
 - **Key:** with `kms_key.create = true` (default) the module creates a customer managed key,
   `alias/eks/<cluster>/node-root-volume`, with yearly rotation. Its policy gives the account root full
-  administration and lets any principal in the account use the key **only through EC2**
-  (`kms:ViaService = ec2.<region>.amazonaws.com`, `kms:CallerAccount = <account>`), the same shape as the AWS
-  managed `aws/ebs` key. That covers the EC2 Auto Scaling service-linked role without naming it, so the
-  policy is valid even before `AWSServiceRoleForAutoScaling` exists. No key is created when no group uses the
-  mapping.
+  administration. Key use is limited to the EC2 Auto Scaling service-linked role, the identity that launches
+  managed node group instances, and only through EC2 in this account (`aws:PrincipalArn`,
+  `kms:ViaService = ec2.<region>.amazonaws.com`, `kms:CallerAccount`); grants only for AWS resources
+  (`kms:GrantIsForAWSResource`). The role is matched by condition rather than named as the principal, so the
+  policy is valid even before `AWSServiceRoleForAutoScaling` exists. Other identities (backup, snapshot
+  copies, manual volume work) need their own statement: use an existing key with its own policy for that.
+  No key is created when no group uses the mapping.
 - **Existing key:** with `kms_key = { create = false, arn = ... }` the key policy is yours. It must let the
-  EC2 Auto Scaling service-linked role (or EC2 on the account's behalf, as above) use the key and create
-  grants, or node launches fail with `Client.InvalidKMSKey.InvalidState`. The ARN may be known only at apply.
+  EC2 Auto Scaling service-linked role use the key through EC2 and create grants for AWS resources, or node
+  launches fail with `Client.InvalidKMSKey.InvalidState`. The ARN may be known only at apply.
 
 ## Expected plan
 
@@ -56,31 +58,56 @@ Nothing else may change. Stop if the plan replaces a node group, changes the clu
 3. Enable on a non-production cluster first, then production.
 4. Apply. EKS replaces the nodes with surge and drains them within PodDisruptionBudgets, as for an AMI update
    (allow about 15 minutes per group).
-5. Verify:
+5. Verify from the nodes themselves rather than by volume tags (the root volumes do not carry an
+   `eks:cluster-name` tag):
    ```bash
-   aws ec2 describe-volumes --filters Name=tag:eks:cluster-name,Values=<cluster> Name=attachment.device,Values=/dev/xvda \
+   ids=$(kubectl get nodes -l eks.amazonaws.com/nodegroup -o jsonpath='{range .items[*]}{.spec.providerID}{"\n"}{end}' | awk -F/ '{print $NF}')
+   [ -n "$ids" ] || { echo "no managed node group nodes found: check the kube context and label" >&2; exit 1; }
+   vols=$(aws ec2 describe-instances --instance-ids $ids \
+     --query 'Reservations[].Instances[].BlockDeviceMappings[?DeviceName==`/dev/xvda`].Ebs.VolumeId[]' --output text)
+   [ -n "$vols" ] || { echo "no /dev/xvda root volumes found for $ids" >&2; exit 1; }
+   aws ec2 describe-volumes --volume-ids $vols \
      --query 'Volumes[].[VolumeId,Encrypted,KmsKeyId,Size,VolumeType]' --output table
-   kubectl get nodes -l eks.amazonaws.com/nodegroup
    ```
-   Every root volume shows `True`, the new key, 50 and gp3; every node is `Ready`.
+   There is one row per node. Every row shows `True`, the new key, 50 and gp3, and every node is `Ready`.
 
 ## Rollback
 
-- **During the roll** (nodes fail to join, usually a key policy problem): set `enabled = false` and apply.
-  The launch template goes back to the previous shape and EKS rolls the group again onto unencrypted
-  AMI-default volumes. Check the key policy before trying again.
-- **After the roll:** the same. When the module created the key, removing it **schedules its deletion**
-  (`deletion_window_in_days`, default 30) instead of deleting it. The roll back completes well inside that
-  window and the encrypted root volumes are deleted with their nodes (`delete_on_termination = true`).
-  If you need the key back, cancel the deletion before the window ends:
-  ```bash
-  aws kms cancel-key-deletion --key-id <key-id> && aws kms enable-key --key-id <key-id>
-  ```
-  then import it into state again.
-- **Never** delete or disable the key while any node still runs on a volume it encrypts: those nodes stop
-  being able to read their root volume on the next restart.
+**Scheduling deletion disables the key at once.** The 30-day window (`deletion_window_in_days`) only lets you
+cancel the deletion: from the moment it is scheduled, KMS refuses every cryptographic operation with the key.
+A node that still runs on a volume encrypted with it keeps running, but cannot be started again after a stop,
+and no volume can be created from its snapshots. With the module key, setting `enabled = false` (or switching
+to another key) would schedule that deletion **in the same apply** that starts rolling the nodes. So take the
+key out of Terraform's hands first, roll back, and delete it only when nothing depends on it:
+
+1. Keep the key: remove it and its alias from state, so the next apply does not destroy them (the key stays
+   enabled in AWS):
+   ```bash
+   terraform state rm 'module.<eks>.module.eks-cluster[0].aws_kms_alias.node_root_volume[0]' \
+                      'module.<eks>.module.eks-cluster[0].aws_kms_key.node_root_volume[0]'
+   ```
+2. Set `node_groups_root_volume = { enabled = false }` and apply. The plan must show the launch template and
+   node group updates and **no** KMS destroy. EKS rolls the groups onto AMI-default volumes.
+3. Wait until nothing uses the key. Each of these must return nothing:
+   ```bash
+   aws ec2 describe-volumes   --filters Name=kms-key-id,Values=<key-arn> --query 'Volumes[].VolumeId'
+   aws ec2 describe-snapshots --owner-ids self --filters Name=kms-key-id,Values=<key-arn> --query 'Snapshots[].SnapshotId'
+   aws ec2 describe-images    --owners self --query 'Images[?BlockDeviceMappings[?Ebs.KmsKeyId==`<key-arn>`]].ImageId'
+   ```
+   Also check that no launch template version still in use references the key.
+4. Only then delete the alias and schedule the key's deletion:
+   ```bash
+   aws kms delete-alias --alias-name alias/eks/<cluster>/node-root-volume
+   aws kms schedule-key-deletion --key-id <key-arn> --pending-window-in-days 30
+   ```
+   If something turns out to depend on it, `aws kms cancel-key-deletion --key-id <key-arn>` followed by
+   `aws kms enable-key --key-id <key-arn>` restores it within the window.
+
+To roll back while nodes fail to join (usually a key policy problem with an existing key), the same steps
+apply. With the module key, step 1 is still needed: any nodes that did launch are using it.
 
 ## Changing the key later
 
 Switching between the module key and an existing key, or changing `volume_size` or `volume_type`, creates a
-new launch template version and rolls the groups again. Apply it like the first rollout.
+new launch template version and rolls the groups again. Moving away from the module key also destroys it in
+the same apply, so follow steps 1, 3 and 4 of [Rollback](#rollback) around that apply.

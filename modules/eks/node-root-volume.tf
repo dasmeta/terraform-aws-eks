@@ -26,8 +26,10 @@ locals {
     if try(group.create, true) &&
     try(group.use_custom_launch_template, var.node_groups_default.use_custom_launch_template, true) &&
     try(group.create_launch_template, var.node_groups_default.create_launch_template, true) &&
-    !can(group.block_device_mappings) &&
-    !can(var.node_groups_default.block_device_mappings)
+    # Test for the attribute name, not its value: a mapping may carry a KMS ARN known only at apply, and
+    # can() on an unknown value is itself unknown, which would make the key's count unknown.
+    !contains(keys(group), "block_device_mappings") &&
+    !contains(keys(var.node_groups_default), "block_device_mappings")
   ] : []
 
   node_root_volume_in_use    = length(local.node_root_volume_groups) > 0
@@ -61,13 +63,22 @@ locals {
   node_root_volume_defaults = local.node_root_volume_in_use ? { block_device_mappings = local.node_root_volume_block_device_mappings } : {}
 }
 
-# Same shape as the AWS managed aws/ebs key policy: any principal in this account may use the key, but only
-# through EC2. That covers the EC2 Auto Scaling service-linked role that launches managed node group
-# instances without naming it, so the policy is valid in an account where AWSServiceRoleForAutoScaling has
-# not been created yet (KMS rejects a policy whose principal does not exist). Written with jsonencode rather
-# than aws_iam_policy_document so the exact policy is visible in the plan.
+# Key use is limited to the identity that launches managed node group instances, the EC2 Auto Scaling
+# service-linked role, and only through EC2 in this account. The role is matched with an aws:PrincipalArn
+# condition rather than named as the principal: KMS rejects a policy whose principal does not exist yet,
+# while conditions are not resolved, so the policy is valid before AWSServiceRoleForAutoScaling is created.
+# Written with jsonencode rather than aws_iam_policy_document so the exact policy is visible in the plan.
 locals {
   node_root_volume_account_id = try(data.aws_caller_identity.node_root_volume[0].account_id, null)
+  node_root_volume_kms_use_condition = !local.node_root_volume_create_kms_key ? null : {
+    StringEquals = {
+      "kms:CallerAccount" = local.node_root_volume_account_id
+      "kms:ViaService"    = "ec2.${var.region}.amazonaws.com"
+    }
+    ArnEquals = {
+      "aws:PrincipalArn" = "arn:${try(data.aws_partition.node_root_volume[0].partition, "aws")}:iam::${local.node_root_volume_account_id}:role/aws-service-role/autoscaling.amazonaws.com/AWSServiceRoleForAutoScaling"
+    }
+  }
   node_root_volume_kms_policy = !local.node_root_volume_create_kms_key ? null : jsonencode({
     Version = "2012-10-17"
     Statement = [
@@ -79,7 +90,7 @@ locals {
         Resource  = "*"
       },
       {
-        Sid       = "UseThroughEC2InThisAccount"
+        Sid       = "AutoScalingUseThroughEC2"
         Effect    = "Allow"
         Principal = { AWS = "*" }
         Action = [
@@ -87,16 +98,20 @@ locals {
           "kms:Decrypt",
           "kms:ReEncrypt*",
           "kms:GenerateDataKey*",
-          "kms:CreateGrant",
           "kms:DescribeKey",
         ]
-        Resource = "*"
-        Condition = {
-          StringEquals = {
-            "kms:CallerAccount" = local.node_root_volume_account_id
-            "kms:ViaService"    = "ec2.${var.region}.amazonaws.com"
-          }
-        }
+        Resource  = "*"
+        Condition = local.node_root_volume_kms_use_condition
+      },
+      {
+        Sid       = "AutoScalingGrantsForAttachedVolumes"
+        Effect    = "Allow"
+        Principal = { AWS = "*" }
+        Action    = "kms:CreateGrant"
+        Resource  = "*"
+        Condition = merge(local.node_root_volume_kms_use_condition, {
+          Bool = { "kms:GrantIsForAWSResource" = "true" }
+        })
       },
     ]
   })

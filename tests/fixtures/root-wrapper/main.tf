@@ -43,22 +43,36 @@ variable "node_groups_root_volume" {
   default = {}
 }
 
-# When true, node_groups_root_volume.kms_key.arn is replaced by the ARN of a key created here, which a plan
-# cannot know: it proves key creation never depends on the ARN value.
-variable "use_apply_time_kms_key_arn" {
-  type    = bool
-  default = false
+# Where to put the ARN of a key created here, which a plan cannot know: "kms_key" (node_groups_root_volume
+# .kms_key.arn), "group_mapping" (a group's own block_device_mappings) or "default_mapping"
+# (node_groups_default.block_device_mappings). Proves key creation never depends on an ARN's value.
+variable "apply_time_kms_key_arn_in" {
+  type    = string
+  default = ""
 }
 
 resource "aws_kms_key" "external" {
-  count = var.use_apply_time_kms_key_arn ? 1 : 0
+  count = var.apply_time_kms_key_arn_in == "" ? 0 : 1
 }
 
 locals {
-  # A filtered for expression instead of a conditional: the two branches would be different object types.
+  apply_time_kms_key_arn = try(aws_kms_key.external[0].arn, null)
+  apply_time_mapping = {
+    xvda = { device_name = "/dev/xvda", ebs = { volume_size = 80, volume_type = "gp3", encrypted = true, kms_key_id = local.apply_time_kms_key_arn } }
+  }
+
+  # Filtered for expressions instead of conditionals: the branches would be different object types.
   node_groups_root_volume = var.node_groups_root_volume == null ? null : merge(var.node_groups_root_volume, {
-    for key, value in { kms_key = { create = false, arn = try(aws_kms_key.external[0].arn, null) } } :
-    key => value if var.use_apply_time_kms_key_arn
+    for key, value in { kms_key = { create = false, arn = local.apply_time_kms_key_arn } } :
+    key => value if var.apply_time_kms_key_arn_in == "kms_key"
+  })
+  node_groups = merge(var.node_groups, {
+    for name, group in { custom = { min_size = 1, max_size = 1, desired_size = 1, block_device_mappings = local.apply_time_mapping } } :
+    name => group if var.apply_time_kms_key_arn_in == "group_mapping"
+  })
+  node_groups_default = merge(var.node_groups_default, {
+    for key, value in { block_device_mappings = local.apply_time_mapping } :
+    key => value if var.apply_time_kms_key_arn_in == "default_mapping"
   })
 }
 
@@ -68,10 +82,10 @@ module "this" {
   cluster_name    = var.cluster_name
   cluster_version = var.cluster_version
   vpc             = var.vpc
-  node_groups     = var.node_groups
+  node_groups     = local.node_groups
   karpenter       = var.karpenter
 
-  node_groups_default     = var.node_groups_default
+  node_groups_default     = local.node_groups_default
   node_groups_root_volume = local.node_groups_root_volume
 }
 

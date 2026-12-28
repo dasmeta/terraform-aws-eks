@@ -9,9 +9,7 @@
 
 ## Providers
 
-| Name | Version |
-|------|---------|
-| <a name="provider_aws"></a> [aws](#provider\_aws) | n/a |
+No providers.
 
 ## Modules
 
@@ -21,9 +19,7 @@
 
 ## Resources
 
-| Name | Type |
-|------|------|
-| [aws_kms_key.external](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/kms_key) | resource |
+No resources.
 
 ## Inputs
 
@@ -34,7 +30,6 @@
 | <a name="input_karpenter"></a> [karpenter](#input\_karpenter) | n/a | `any` | n/a | yes |
 | <a name="input_node_groups"></a> [node\_groups](#input\_node\_groups) | n/a | `any` | n/a | yes |
 | <a name="input_node_groups_root_volume"></a> [node\_groups\_root\_volume](#input\_node\_groups\_root\_volume) | n/a | `any` | `{}` | no |
-| <a name="input_use_apply_time_kms_key_arn"></a> [use\_apply\_time\_kms\_key\_arn](#input\_use\_apply\_time\_kms\_key\_arn) | When true, node\_groups\_root\_volume.kms\_key.arn is replaced by the ARN of a key created here, which a plan cannot know: it proves key creation never depends on the ARN value. | `bool` | `false` | no |
 | <a name="input_vpc"></a> [vpc](#input\_vpc) | n/a | `any` | n/a | yes |
 
 ## Outputs

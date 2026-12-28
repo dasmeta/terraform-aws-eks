@@ -147,8 +147,46 @@ run "apply_time_key_arn_still_plans" {
   }
 
   variables {
-    node_groups_root_volume    = { enabled = true }
-    use_apply_time_kms_key_arn = true
+    node_groups_root_volume   = { enabled = true }
+    apply_time_kms_key_arn_in = "kms_key"
+  }
+}
+
+# A group's own mapping carries an ARN known only at apply: the group keeps its mapping, the default group
+# still uses the module key, and planning at all proves the key's count is known.
+run "apply_time_arn_in_group_mapping_still_plans" {
+  command = plan
+
+  module {
+    source = "./tests/fixtures/root-wrapper"
+  }
+
+  variables {
+    node_groups_root_volume   = { enabled = true, kms_key = { create = false, arn = "arn:aws:kms:eu-central-1:111111111111:key/11111111-2222-3333-4444-555555555555" } }
+    apply_time_kms_key_arn_in = "group_mapping"
+  }
+
+  assert {
+    condition     = output.node_root_volume_kms_key_arn == "arn:aws:kms:eu-central-1:111111111111:key/11111111-2222-3333-4444-555555555555"
+    error_message = "The group without its own mapping still uses the configured key."
+  }
+}
+
+run "apply_time_arn_in_default_mapping_still_plans" {
+  command = plan
+
+  module {
+    source = "./tests/fixtures/root-wrapper"
+  }
+
+  variables {
+    node_groups_root_volume   = { enabled = true }
+    apply_time_kms_key_arn_in = "default_mapping"
+  }
+
+  assert {
+    condition     = output.node_root_volume_kms_key_arn == null
+    error_message = "A node_groups_default mapping replaces the module's, so no key may be created."
   }
 }
 

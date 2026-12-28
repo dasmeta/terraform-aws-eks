@@ -38,6 +38,8 @@ EXPECT = {
     'enabled_creates_module_key': ({'default': module_mapping(MOCK_KEY)}, True),
     'existing_key_is_used_as_given': ({'default': module_mapping(GIVEN_KEY)}, False),
     'apply_time_key_arn_still_plans': ({'default': 'unknown'}, False),
+    'apply_time_arn_in_group_mapping_still_plans': ({'default': module_mapping(GIVEN_KEY), 'custom': 'unknown'}, False),
+    'apply_time_arn_in_default_mapping_still_plans': ({'default': 'unknown'}, False),
     'unencrypted_uses_no_key': ({'default': module_mapping(None, encrypted='false')}, False),
     'no_managed_groups_creates_no_key': ({}, False),
     'default_mapping_override_wins': ({'default': consumer_mapping(30)}, False),
@@ -67,6 +69,34 @@ def root_mapping(change):
     if ebs.get('delete_on_termination') is not None:
         got['delete_on_termination'] = ebs['delete_on_termination']
     return got
+
+
+ASG_ROLE = 'arn:aws:iam::111111111111:role/aws-service-role/autoscaling.amazonaws.com/AWSServiceRoleForAutoScaling'
+USE_CONDITION = {
+    'StringEquals': {'kms:CallerAccount': '111111111111', 'kms:ViaService': 'ec2.eu-central-1.amazonaws.com'},
+    'ArnEquals': {'aws:PrincipalArn': ASG_ROLE},
+}
+
+
+def check_policy(policy):
+    """Key administration for the account root; key use only by the Auto Scaling role, only through EC2."""
+    statements = {s['Sid']: s for s in policy.get('Statement', [])}
+    errors = []
+    admin = statements.pop('AccountAdministration', None)
+    if not admin or admin['Principal'] != {'AWS': 'arn:aws:iam::111111111111:root'}:
+        errors.append('key policy has no account root administration statement')
+    use = statements.pop('AutoScalingUseThroughEC2', None)
+    grant = statements.pop('AutoScalingGrantsForAttachedVolumes', None)
+    if not use or use.get('Condition') != USE_CONDITION or 'kms:CreateGrant' in use['Action']:
+        errors.append(f'key use is not limited to the Auto Scaling role through EC2: {use}')
+    if not grant or grant.get('Action') != 'kms:CreateGrant' or grant.get('Condition') != dict(USE_CONDITION, Bool={'kms:GrantIsForAWSResource': 'true'}):
+        errors.append(f'grants are not limited to AWS resources for the Auto Scaling role through EC2: {grant}')
+    for stmt in [admin, use, grant]:
+        if stmt and stmt['Principal']['AWS'] not in ('*', 'arn:aws:iam::111111111111:root'):
+            errors.append(f'key policy names principal {stmt["Principal"]}, which KMS rejects if it does not exist yet')
+    if statements:
+        errors.append(f'unexpected key policy statements: {sorted(statements)}')
+    return errors
 
 
 def check(name, plan):
@@ -104,15 +134,7 @@ def check(name, plan):
         else:
             if key['after'].get('enable_key_rotation') is not True:
                 errors.append('key rotation is not enabled')
-            policy = json.loads(key['after'].get('policy') or '{}')
-            principals = [s['Principal']['AWS'] for s in policy.get('Statement', [])]
-            use = [s for s in policy.get('Statement', []) if s['Principal']['AWS'] == '*']
-            if principals != ['arn:aws:iam::111111111111:root', '*']:
-                errors.append(f'key policy principals are {principals}; only the account root and "*" through EC2 may be named, because KMS rejects a principal that does not exist yet')
-            elif use[0].get('Condition') != {'StringEquals': {'kms:CallerAccount': '111111111111', 'kms:ViaService': 'ec2.eu-central-1.amazonaws.com'}}:
-                errors.append(f'key use is not limited to EC2 in this account: {use[0].get("Condition")}')
-            elif 'kms:CreateGrant' not in use[0]['Action']:
-                errors.append('key policy does not allow the grants EC2 Auto Scaling needs')
+            errors += check_policy(json.loads(key['after'].get('policy') or '{}'))
     elif key is not None or ALIAS in changes:
         errors.append('the module key is planned, but no group uses it')
 

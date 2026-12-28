@@ -1118,8 +1118,8 @@ variable "node_groups_root_volume" {
     Root volume of EKS managed node group nodes. Off by default in 3.x; enabling it rolls the affected node
     groups once (see the 3.3.0 upgrade note). When enabled, every managed node group that builds its own
     launch template and sets no block_device_mappings (nor does node_groups_default) gets an encrypted 50 GiB
-    gp3 root volume, encrypted with a customer managed KMS key this module creates (rotation on, usable by
-    this account only through EC2). Set kms_key = { create = false, arn = "..." } to use an existing key; its
+    gp3 root volume, encrypted with a customer managed KMS key this module creates (rotation on, usable only
+    by the EC2 Auto Scaling service-linked role through EC2). Set kms_key = { create = false, arn = "..." } to use an existing key; its
     policy must let the EC2 Auto Scaling service-linked role use it. No key is created when no group uses it.
   EOT
 
