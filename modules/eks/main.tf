@@ -29,7 +29,7 @@ module "eks-cluster" {
   self_managed_node_groups         = var.worker_groups
   self_managed_node_group_defaults = var.workers_group_defaults
   eks_managed_node_group_defaults = merge(
-    { block_device_mappings = local.node_root_volume_block_device_mappings }, # lowest precedence, see node-root-volume.tf
+    local.node_root_volume_defaults, # lowest precedence, empty unless a group uses it; see node-root-volume.tf
     var.node_groups_default,
     { ami_type = try(var.node_groups_default.ami_type, null) != null ? var.node_groups_default.ami_type : "AL2023_x86_64_STANDARD" } # set default ami type if not set as with 1.33 eks version AL2 support removed, but underlying module still uses AL2 as default, TODO: the newer versions of the module already have AL2023_x86_64_STANDARD as default so consider to remove this after upgrade
   )

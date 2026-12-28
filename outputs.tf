@@ -140,5 +140,5 @@ output "cert_manager_certificate_names" {
 
 output "node_root_volume_kms_key_arn" {
   value       = try(module.eks-cluster[0].node_root_volume_kms_key_arn, null)
-  description = "KMS key ARN that encrypts EKS managed node group root volumes; null when encryption is off."
+  description = "KMS key ARN that encrypts EKS managed node group root volumes; null when no managed node group uses the encrypted mapping."
 }

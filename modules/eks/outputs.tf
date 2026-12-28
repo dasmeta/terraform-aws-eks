@@ -63,5 +63,5 @@ output "eks_managed_node_groups" {
 
 output "node_root_volume_kms_key_arn" {
   value       = local.node_root_volume_kms_key_arn
-  description = "KMS key ARN that encrypts managed node group root volumes; null when encryption is off."
+  description = "KMS key ARN that encrypts managed node group root volumes; null when no managed node group uses the encrypted mapping."
 }

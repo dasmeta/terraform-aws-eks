@@ -473,10 +473,11 @@
  *    - Fixed: on earlier versions, any `cluster_version` bump with karpenter enabled replaced the karpenter node role's policy attachments (AmazonEKSWorkerNodePolicy, AmazonEKS_CNI_Policy, AmazonEC2ContainerRegistryReadOnly). Terraform detached them at the start of the apply and re-attached them only after the managed node groups had rolled, so every karpenter node launched in between could not pull images and stayed NotReady. The karpenter submodule is no longer called with a module-level `depends_on`; its ordering comes from a `wait_for` input instead. **Adopt 3.2.0 before bumping `cluster_version`, not in the same apply.**
  *    - Existing clusters: two applies. First adopt `>= 3.2.0` with `cluster_version = "1.34"` set explicitly. With karpenter enabled the plan shows one `terraform_data.wait_for` to create (state only) and `helm_release.karpenter_nodes` updating with values known after apply; nothing else may change. Then set `cluster_version = "1.35"`. The full procedure, expected plans, pre-checks (`./scripts/eks-assess.sh` section U1), known issues and the rollback path are in `docs/eks-upgrade-1.34-to-1.35.md`. New clusters need no staging.
  *
- *  - from version >= 3.3.0, EKS managed node group root volumes are encrypted with a customer managed KMS key. **Adopting it rolls every managed node group once.**
- *    - Why: the upstream node group module ignores `disk_size` when it builds its own launch template (the default), so nodes ran on the AMI default root volume: 20 GiB, unencrypted. The `disk_size = 50` in `node_groups_default` never took effect and has been removed from the defaults.
- *    - Now: `node_groups_root_volume` (default `{}`) merges an encrypted 50 GiB gp3 `/dev/xvda` root volume into every managed node group, using a KMS key this module creates (`alias/eks/<cluster>/node-root-volume`, rotation on, key policy for `AWSServiceRoleForAutoScaling`). Pass `node_groups_root_volume.kms_key.arn` to use an existing key whose policy allows that role. A `block_device_mappings` set in `node_groups_default` or on a node group still takes precedence. Karpenter nodes are unchanged.
- *    - Plan for: a new launch template version and a rolling replacement of the managed node group nodes, which usually run karpenter and other critical add-ons. Apply in a quiet period. To keep the previous behaviour, set `node_groups_root_volume = { enabled = false }`.
+ *  - from version >= 3.3.0, EKS managed node group root volumes can be encrypted with a customer managed KMS key through `node_groups_root_volume`. **It is opt-in: adopting 3.3.0 changes no infrastructure. Enabling it rolls the affected managed node groups once.**
+ *    - Why: the upstream node group module ignores `disk_size` when it builds its own launch template (`use_custom_launch_template = true`, the default), so those nodes run on the AMI default root volume: 20 GiB, unencrypted. `disk_size` (default 50) still applies to groups with `use_custom_launch_template = false`.
+ *    - Enable: `node_groups_root_volume = { enabled = true }`. Every managed node group that builds its own launch template and sets no `block_device_mappings` (nor does `node_groups_default`) gets an encrypted 50 GiB gp3 `/dev/xvda` root volume, using a KMS key this module creates (`alias/eks/<cluster>/node-root-volume`, rotation on, usable by the account only through EC2). Use an existing key with `kms_key = { create = false, arn = "..." }`. No key is created when no group uses the mapping. Karpenter nodes are unchanged; they are already encrypted.
+ *    - Plan for: one new launch template version per affected group and a rolling replacement of its nodes, which usually run karpenter and other critical add-ons. Migration, expected plan and rollback: `docs/node-root-volume-encryption.md`.
+ *    - The default is planned to become `enabled = true` in the next major version.
  *
  * ## How to run
  * ```hcl
@@ -605,19 +606,21 @@
  *
  *      instance_type   = "t3.xlarge"
  *      max_size    = 1
+ *      disk_size       = 50
  *      create_launch_template = false
  *      subnet = ["subnet_id"]
  *    }
  * }
  *
  * node_groups_default = {
+ *     disk_size      = 50
  *     instance_types = ["t3.medium"]
  *   }
  *
- * # managed node group root volumes are encrypted 50 GiB gp3 with a module-created KMS key by default
+ * # opt-in: encrypted 50 GiB gp3 managed node group root volumes with a module-created KMS key
  * node_groups_root_volume = {
- *   volume_size = 50
- *   kms_key     = { arn = null } # or an existing customer managed key ARN
+ *   enabled = true
+ *   # kms_key = { create = false, arn = "arn:aws:kms:..." } # to use an existing customer managed key
  * }
  *
  * worker_groups = {
