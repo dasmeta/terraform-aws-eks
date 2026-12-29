@@ -473,6 +473,12 @@ Those include:
    - Fixed: on earlier versions, any `cluster_version` bump with karpenter enabled replaced the karpenter node role's policy attachments (AmazonEKSWorkerNodePolicy, AmazonEKS\_CNI\_Policy, AmazonEC2ContainerRegistryReadOnly). Terraform detached them at the start of the apply and re-attached them only after the managed node groups had rolled, so every karpenter node launched in between could not pull images and stayed NotReady. The karpenter submodule is no longer called with a module-level `depends_on`; its ordering comes from a `wait_for` input instead. **Adopt 3.2.0 before bumping `cluster_version`, not in the same apply.**
    - Existing clusters: two applies. First adopt `>= 3.2.0` with `cluster_version = "1.34"` set explicitly. With karpenter enabled the plan shows one `terraform_data.wait_for` to create (state only) and `helm_release.karpenter_nodes` updating with values known after apply; nothing else may change. Then set `cluster_version = "1.35"`. The full procedure, expected plans, pre-checks (`./scripts/eks-assess.sh` section U1), known issues and the rollback path are in `docs/eks-upgrade-1.34-to-1.35.md`. New clusters need no staging.
 
+ - from version >= 3.4.0, EKS managed node group root volumes can be encrypted with a customer managed KMS key through `node_groups_root_volume`. **It is opt-in: adopting 3.4.0 changes no infrastructure. Enabling it rolls the affected managed node groups once.**
+   - Why: the upstream node group module ignores `disk_size` when it builds its own launch template (`use_custom_launch_template = true`, the default), so those nodes run on the AMI default root volume: 20 GiB, unencrypted. `disk_size` (default 50) still applies to groups with `use_custom_launch_template = false`.
+   - Enable: `node_groups_root_volume = { enabled = true }`. Every managed node group that builds its own launch template and sets no `block_device_mappings` (nor does `node_groups_default`) gets an encrypted 50 GiB gp3 `/dev/xvda` root volume, using a KMS key this module creates (`alias/eks/<cluster>/node-root-volume`, rotation on, usable only by the EC2 Auto Scaling service-linked role through EC2). Use an existing key with `kms_key = { create = false, arn = "..." }`. No key is created when no group uses the mapping. Karpenter nodes are unchanged; they are already encrypted.
+   - Plan for: one new launch template version per affected group and a rolling replacement of its nodes, which usually run karpenter and other critical add-ons. Migration, expected plan and rollback: `docs/node-root-volume-encryption.md`.
+   - The default is planned to become `enabled = true` in the next major version.
+
 ## How to run
 ```hcl
 data "aws_availability_zones" "available" {}
@@ -610,6 +616,12 @@ node_groups_default = {
     instance_types = ["t3.medium"]
   }
 
+# opt-in: encrypted 50 GiB gp3 managed node group root volumes with a module-created KMS key
+node_groups_root_volume = {
+  enabled = true
+  # kms_key = { create = false, arn = "arn:aws:kms:..." } # to use an existing customer managed key
+}
+
 worker_groups = {
   default = {
     name              = "nodes"
@@ -677,7 +689,7 @@ module "eks" {
 ## Requirements
 
 | Name | Version |
-| ---- | ------- |
+|------|---------|
 | <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.8 |
 | <a name="requirement_aws"></a> [aws](#requirement\_aws) | >= 3.31, < 6.0.0 |
 | <a name="requirement_deepmerge"></a> [deepmerge](#requirement\_deepmerge) | ~> 1.1 |
@@ -688,15 +700,15 @@ module "eks" {
 ## Providers
 
 | Name | Version |
-| ---- | ------- |
-| <a name="provider_aws"></a> [aws](#provider\_aws) | 5.100.0 |
-| <a name="provider_helm"></a> [helm](#provider\_helm) | 2.17.0 |
-| <a name="provider_kubernetes"></a> [kubernetes](#provider\_kubernetes) | 2.38.0 |
+|------|---------|
+| <a name="provider_aws"></a> [aws](#provider\_aws) | >= 3.31, < 6.0.0 |
+| <a name="provider_helm"></a> [helm](#provider\_helm) | ~> 2.0 |
+| <a name="provider_kubernetes"></a> [kubernetes](#provider\_kubernetes) | n/a |
 
 ## Modules
 
 | Name | Source | Version |
-| ---- | ------ | ------- |
+|------|--------|---------|
 | <a name="module_adot"></a> [adot](#module\_adot) | ./modules/adot | n/a |
 | <a name="module_alb-ingress-controller"></a> [alb-ingress-controller](#module\_alb-ingress-controller) | ./modules/aws-load-balancer-controller | n/a |
 | <a name="module_api-gw-controller"></a> [api-gw-controller](#module\_api-gw-controller) | ./modules/api-gw | n/a |
@@ -735,7 +747,7 @@ module "eks" {
 ## Resources
 
 | Name | Type |
-| ---- | ---- |
+|------|------|
 | [helm_release.kube-state-metrics](https://registry.terraform.io/providers/hashicorp/helm/latest/docs/resources/release) | resource |
 | [helm_release.nvidia_gpu_driver](https://registry.terraform.io/providers/hashicorp/helm/latest/docs/resources/release) | resource |
 | [kubernetes_namespace.meta-system](https://registry.terraform.io/providers/hashicorp/kubernetes/latest/docs/resources/namespace) | resource |
@@ -746,7 +758,7 @@ module "eks" {
 ## Inputs
 
 | Name | Description | Type | Default | Required |
-| ---- | ----------- | ---- | ------- | :------: |
+|------|-------------|------|---------|:--------:|
 | <a name="input_account_id"></a> [account\_id](#input\_account\_id) | AWS Account Id to apply changes into | `string` | `null` | no |
 | <a name="input_additional_priority_classes"></a> [additional\_priority\_classes](#input\_additional\_priority\_classes) | Defines Priority Classes in Kubernetes, used to assign different levels of priority to pods. By default, this module creates three Priority Classes: 'high'(1000000), 'medium'(500000) and 'low'(250000) . You can also provide a custom list of Priority Classes if needed. | <pre>list(object({<br/>    name  = string<br/>    value = string # number in string form<br/>  }))</pre> | `[]` | no |
 | <a name="input_adot_config"></a> [adot\_config](#input\_adot\_config) | accept\_namespace\_regex defines the list of namespaces from which metrics will be exported, and additional\_metrics defines additional metrics to export. | <pre>object({<br/>    accept_namespace_regex = optional(string, "(default|kube-system)")<br/>    additional_metrics     = optional(list(string), [])<br/>    log_group_name         = optional(string, "adot")<br/>    log_retention          = optional(number, 14)<br/>    helm_values            = optional(any, null)<br/>    logging_enable         = optional(bool, false)<br/>    resources = optional(object({<br/>      limit = object({<br/>        cpu    = optional(string, "200m")<br/>        memory = optional(string, "200Mi")<br/>      })<br/>      requests = object({<br/>        cpu    = optional(string, "200m")<br/>        memory = optional(string, "200Mi")<br/>      })<br/>      }), {<br/>      limit = {<br/>        cpu    = "200m"<br/>        memory = "200Mi"<br/>      }<br/>      requests = {<br/>        cpu    = "200m"<br/>        memory = "200Mi"<br/>      }<br/>    })<br/>  })</pre> | <pre>{<br/>  "accept_namespace_regex": "(default|kube-system)",<br/>  "additional_metrics": [],<br/>  "helm_values": null,<br/>  "log_group_name": "adot",<br/>  "log_retention": 14,<br/>  "logging_enable": false,<br/>  "resources": {<br/>    "limit": {<br/>      "cpu": "200m",<br/>      "memory": "200Mi"<br/>    },<br/>    "requests": {<br/>      "cpu": "200m",<br/>      "memory": "200Mi"<br/>    }<br/>  }<br/>}</pre> | no |
@@ -809,6 +821,7 @@ module "eks" {
 | <a name="input_nginx_ingress_controller_config"></a> [nginx\_ingress\_controller\_config](#input\_nginx\_ingress\_controller\_config) | Nginx ingress controller configs | <pre>object({<br/>    enabled          = optional(bool, false)<br/>    name             = optional(string, "nginx")<br/>    create_namespace = optional(bool, true)<br/>    namespace        = optional(string, "ingress-nginx")<br/>    chart_version    = optional(string, "4.15.1")<br/>    replicacount     = optional(number, 3)<br/>    metrics_enabled  = optional(bool, true)<br/>    configs          = optional(any, {}) # Configurations to pass and override default ones. Check the helm chart available configs here: https://artifacthub.io/packages/helm/ingress-nginx/ingress-nginx/4.15.1?modal=values<br/>  })</pre> | <pre>{<br/>  "chart_version": "4.15.1",<br/>  "create_namespace": true,<br/>  "enabled": false,<br/>  "metrics_enabled": true,<br/>  "name": "nginx",<br/>  "namespace": "ingress-nginx",<br/>  "replicacount": 3<br/>}</pre> | no |
 | <a name="input_node_groups"></a> [node\_groups](#input\_node\_groups) | Map of EKS managed node group definitions to create.<br/><br/>These nodes exist to host the cluster's own control components -- the karpenter controller, coredns, CSI<br/>controllers -- not application workloads. Karpenter provisions everything else, and by default this group<br/>is tainted so applications land there instead (see var.node\_groups\_system\_taint).<br/><br/>Defaults are sized for that job:<br/>  - min/desired 2, spread across availability zones. The karpenter chart requires each of its 2 replicas<br/>    on a SEPARATE node in a SEPARATE zone, and karpenter-provisioned nodes are ineligible to host it, so<br/>    fewer than 2 nodes here makes a highly available controller impossible regardless of cluster size.<br/>  - t3.medium as a cost-appropriate default for the common case. See the sizing note below; the one type<br/>    that does NOT work is t3.small.<br/>  - max 2, equal to desired. Nothing scales this group on its own -- karpenter does not manage managed<br/>    node groups and no cluster autoscaler runs alongside it -- so the node count stays at desired\_size<br/>    and a ceiling above it is only ever used by EKS to surge during a rolling replacement. Production<br/>    clusters in the fleet run max equal to desired, including at 1/1/1, with no node group upgrade<br/>    problems, so the surge is not needed in practice. The consequence to know: a rolling replacement<br/>    dips to a single node, so one karpenter replica is Pending until the new node joins. The surviving<br/>    replica keeps reconciling throughout. Raise to 3 to keep both replicas schedulable during a<br/>    replacement, at the cost of one node's headroom you otherwise never use.<br/><br/>SIZING. System nodes carry a small, steady load: one karpenter replica, one coredns, a CSI controller and<br/>the DaemonSets. Measured karpenter controller CPU across a real fleet scales at roughly 3m per cluster<br/>node t3.medium sustains 400m before credits are consumed, and<br/>the rest of the system pods take ~250m, so the default holds comfortably to roughly 50 cluster nodes.<br/><br/>Above that, or if you observe CPU credit exhaustion on these nodes, move to a non-burstable type:<br/><br/>  node\_groups\_default = { instance\_types = ["c6a.large", "c6i.large"] }<br/><br/>Do NOT use t3.small. It fails on two hard limits regardless of load: the VPC CNI allows only 11 pods on it<br/>((3 ENIs x (4 IPs - 1)) + 2), and the DaemonSets alone take about 5 of those; and its 2 GiB leaves roughly<br/>1.5 GiB allocatable, which cannot hold the karpenter memory limit plus coredns, the CSI controller and the<br/>DaemonSets. t3.medium gives 17 pods and 4 GiB, which fits with headroom. | `any` | <pre>{<br/>  "default": {<br/>    "ami_type": "AL2023_x86_64_STANDARD",<br/>    "capacity_type": "ON_DEMAND",<br/>    "desired_size": 2,<br/>    "iam_role_additional_policies": {<br/>      "CloudWatchAgentServerPolicy": "arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy"<br/>    },<br/>    "instance_types": [<br/>      "t3.medium",<br/>      "t3a.medium"<br/>    ],<br/>    "max_size": 2,<br/>    "min_size": 2<br/>  }<br/>}</pre> | no |
 | <a name="input_node_groups_default"></a> [node\_groups\_default](#input\_node\_groups\_default) | Map of EKS managed node group default configurations, applied to every entry in var.node\_groups.<br/>See var.node\_groups for the instance sizing rationale and when to move off the default type. | `any` | <pre>{<br/>  "ami_type": "AL2023_x86_64_STANDARD",<br/>  "capacity_type": "ON_DEMAND",<br/>  "disk_size": 50,<br/>  "iam_role_additional_policies": {<br/>    "CloudWatchAgentServerPolicy": "arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy"<br/>  },<br/>  "instance_types": [<br/>    "t3.medium",<br/>    "t3a.medium"<br/>  ]<br/>}</pre> | no |
+| <a name="input_node_groups_root_volume"></a> [node\_groups\_root\_volume](#input\_node\_groups\_root\_volume) | Root volume of EKS managed node group nodes. Off by default in 3.x; enabling it rolls the affected node<br/>groups once (see the 3.4.0 upgrade note). When enabled, every managed node group that builds its own<br/>launch template and sets no block\_device\_mappings (nor does node\_groups\_default) gets an encrypted 50 GiB<br/>gp3 root volume, encrypted with a customer managed KMS key this module creates (rotation on, usable only<br/>by the EC2 Auto Scaling service-linked role through EC2). Set kms\_key = { create = false, arn = "..." } to use an existing key; its<br/>policy must let the EC2 Auto Scaling service-linked role use it. No key is created when no group uses it. | <pre>object({<br/>    enabled     = optional(bool, false)         # opt-in in 3.x; merges the root volume mapping into managed node groups that build their own launch template<br/>    device_name = optional(string, "/dev/xvda") # root device of the AMI; /dev/xvda for Amazon Linux 2023<br/>    volume_size = optional(number, 50)          # GiB<br/>    volume_type = optional(string, "gp3")<br/>    encrypted   = optional(bool, true)<br/>    kms_key = optional(object({<br/>      create                  = optional(bool, true) # create a customer managed key in this module; set false and pass arn to use an existing key<br/>      arn                     = optional(string)     # existing key ARN, used when create = false; may be known only at apply<br/>      deletion_window_in_days = optional(number, 30) # for the key this module creates<br/>    }), {})<br/>  })</pre> | `{}` | no |
 | <a name="input_node_groups_system_taint"></a> [node\_groups\_system\_taint](#input\_node\_groups\_system\_taint) | Reserves the EKS managed node groups for cluster-critical components by tainting them, so application<br/>workloads are provisioned by karpenter onto dedicated capacity instead of crowding onto the small system<br/>nodes. This is the setting most often forgotten, and forgetting it is how application<br/>pods end up starving the karpenter controller on a 2-node group.<br/><br/>ONLY APPLIED WHEN KARPENTER IS ENABLED. Without karpenter there is nowhere else for workloads to run, so<br/>tainting the only node groups would leave the cluster unable to schedule anything.<br/><br/>It is also skipped for any node group that already declares its own `taints`, so an explicit choice always<br/>wins.<br/><br/>Components that tolerate this key by default and therefore stay on system nodes: the karpenter controller,<br/>the EKS coredns addon, and the EBS CSI controller. Everything else -- ingress controllers, cert-manager,<br/>external-dns, keda, service mesh -- moves to karpenter-provisioned capacity, which is the intent.<br/><br/>Set enabled = false for development or test clusters where the isolation is not worth the extra capacity,<br/>or where karpenter is enabled but you want workloads to be able to fall back onto the system group. | <pre>object({<br/>    enabled = optional(bool, true)                   # whether to taint managed node groups so only cluster-critical components run there<br/>    key     = optional(string, "CriticalAddonsOnly") # the conventional key; karpenter, coredns and the EBS CSI controller all tolerate it out of the box<br/>    value   = optional(string, "true")               # taint value<br/>    effect  = optional(string, "NO_SCHEDULE")        # NO_SCHEDULE keeps new pods off without evicting anything already running<br/>  })</pre> | `{}` | no |
 | <a name="input_node_local_dns"></a> [node\_local\_dns](#input\_node\_local\_dns) | Allows to enable/install the NodeLocal DNSCache, to improves Cluster DNS performance | <pre>object({<br/>    enabled = optional(bool, false) # TODO: in case having local-dns enabled is common case consider having it enabled by default, for now only high load having setups may need to enable local-dns caching<br/>    configs = optional(any, {})<br/>  })</pre> | `{}` | no |
 | <a name="input_node_security_group_additional_rules"></a> [node\_security\_group\_additional\_rules](#input\_node\_security\_group\_additional\_rules) | n/a | `any` | <pre>{<br/>  "ingress_cluster_10250": {<br/>    "description": "Metric server to node groups",<br/>    "from_port": 10250,<br/>    "protocol": "tcp",<br/>    "self": true,<br/>    "to_port": 10250,<br/>    "type": "ingress"<br/>  }<br/>}</pre> | no |
@@ -830,7 +843,7 @@ module "eks" {
 ## Outputs
 
 | Name | Description |
-| ---- | ----------- |
+|------|-------------|
 | <a name="output_account_id"></a> [account\_id](#output\_account\_id) | n/a |
 | <a name="output_alb_load_balancer_controller"></a> [alb\_load\_balancer\_controller](#output\_alb\_load\_balancer\_controller) | Combined AWS load balancer controller module output object. |
 | <a name="output_cert_manager_certificate_names"></a> [cert\_manager\_certificate\_names](#output\_cert\_manager\_certificate\_names) | Map of created cert-manager Certificate resource names by namespace/name |
@@ -849,6 +862,7 @@ module "eks" {
 | <a name="output_external_secrets"></a> [external\_secrets](#output\_external\_secrets) | External Secrets controller details. `controller_role_arn` is the base role each per-store role must trust, and is what the external-secret-store module expects as `controller_role_arn`. |
 | <a name="output_map_user_data"></a> [map\_user\_data](#output\_map\_user\_data) | n/a |
 | <a name="output_namespaces_and_docker_auth_helm_metadata"></a> [namespaces\_and\_docker\_auth\_helm\_metadata](#output\_namespaces\_and\_docker\_auth\_helm\_metadata) | n/a |
+| <a name="output_node_root_volume_kms_key_arn"></a> [node\_root\_volume\_kms\_key\_arn](#output\_node\_root\_volume\_kms\_key\_arn) | KMS key ARN that encrypts EKS managed node group root volumes; null when no managed node group uses the encrypted mapping. |
 | <a name="output_oidc_provider_arn"></a> [oidc\_provider\_arn](#output\_oidc\_provider\_arn) | ## CLUSTER |
 | <a name="output_region"></a> [region](#output\_region) | n/a |
 | <a name="output_role_arns"></a> [role\_arns](#output\_role\_arns) | n/a |

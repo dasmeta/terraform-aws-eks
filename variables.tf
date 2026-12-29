@@ -93,7 +93,7 @@ variable "node_groups_default" {
   EOT
   type        = any
   default = {
-    disk_size                    = 50
+    disk_size                    = 50 # applies only to groups with use_custom_launch_template = false; see node_groups_root_volume
     instance_types               = ["t3.medium", "t3a.medium"]
     capacity_type                = "ON_DEMAND"
     iam_role_additional_policies = { CloudWatchAgentServerPolicy = "arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy" }
@@ -1098,6 +1098,41 @@ variable "tags" {
   description = "Extra tags to attach to eks cluster."
   type        = any
   default     = {}
+}
+
+variable "node_groups_root_volume" {
+  type = object({
+    enabled     = optional(bool, false)         # opt-in in 3.x; merges the root volume mapping into managed node groups that build their own launch template
+    device_name = optional(string, "/dev/xvda") # root device of the AMI; /dev/xvda for Amazon Linux 2023
+    volume_size = optional(number, 50)          # GiB
+    volume_type = optional(string, "gp3")
+    encrypted   = optional(bool, true)
+    kms_key = optional(object({
+      create                  = optional(bool, true) # create a customer managed key in this module; set false and pass arn to use an existing key
+      arn                     = optional(string)     # existing key ARN, used when create = false; may be known only at apply
+      deletion_window_in_days = optional(number, 30) # for the key this module creates
+    }), {})
+  })
+  default     = {}
+  nullable    = false
+  description = <<-EOT
+    Root volume of EKS managed node group nodes. Off by default in 3.x; enabling it rolls the affected node
+    groups once (see the 3.4.0 upgrade note). When enabled, every managed node group that builds its own
+    launch template and sets no block_device_mappings (nor does node_groups_default) gets an encrypted 50 GiB
+    gp3 root volume, encrypted with a customer managed KMS key this module creates (rotation on, usable only
+    by the EC2 Auto Scaling service-linked role through EC2). Set kms_key = { create = false, arn = "..." } to use an existing key; its
+    policy must let the EC2 Auto Scaling service-linked role use it. No key is created when no group uses it.
+  EOT
+
+  validation {
+    condition     = !var.node_groups_root_volume.enabled || !var.node_groups_root_volume.encrypted || var.node_groups_root_volume.kms_key.create || var.node_groups_root_volume.kms_key.arn != null
+    error_message = "node_groups_root_volume.kms_key.arn is required when kms_key.create = false."
+  }
+
+  validation {
+    condition     = !(var.node_groups_root_volume.kms_key.create && var.node_groups_root_volume.kms_key.arn != null)
+    error_message = "node_groups_root_volume.kms_key.arn is only used with kms_key.create = false; set create = false to use an existing key."
+  }
 }
 
 variable "metrics_server" {

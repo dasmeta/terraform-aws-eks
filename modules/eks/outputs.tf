@@ -60,3 +60,8 @@ output "subnet_ids" {
 output "eks_managed_node_groups" {
   value = try(module.eks-cluster.eks_managed_node_groups, null)
 }
+
+output "node_root_volume_kms_key_arn" {
+  value       = local.node_root_volume_kms_key_arn
+  description = "KMS key ARN that encrypts managed node group root volumes; null when no managed node group uses the encrypted mapping."
+}

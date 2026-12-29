@@ -25,6 +25,9 @@ jobs:
       # Cases that must FAIL (the AL2 plan guard). terraform test cannot expect an error raised inside a child
       # module, so the script asserts the failure and its message itself.
       - run: tests/negative/run.sh
+      # The launch template a managed node group gets is built in a nested upstream module that terraform test
+      # assertions cannot reach; the script asserts it from each run's plan.
+      - run: tests/node-root-volume/run.sh
 
   no-local-paths:
     name: no local filesystem paths
